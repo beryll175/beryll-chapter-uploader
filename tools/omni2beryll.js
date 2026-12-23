@@ -1298,7 +1298,9 @@ function xmlEsc(s){
 
 async function makeDOCX(record){
  const docx=new JSZip();
- const paragraphs=(record.text||"").split(/\n\s*\n/);
+ // Omni text may separate paragraphs with either single or multiple line breaks.
+ // Split every newline into a paragraph so the DOCX blank-line separator is applied consistently.
+ const paragraphs=(record.text||"").split(/[\r\n]+/);
  let body="";
 
  function runXml(value,bold,italic,strike,code){
