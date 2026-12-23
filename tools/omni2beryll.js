@@ -1336,7 +1336,7 @@ async function makeDOCX(record){
 
  /* Add a real empty Word paragraph between paragraphs. Spacing alone is not an extra Enter. */
  body=paragraphs.map(paragraphXml).filter(Boolean)
-  .join('<w:p><w:r><w:t></w:t></w:r></w:p>');
+  .join('<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r></w:p>');
  if(!body)body="<w:p><w:r><w:t></w:t></w:r></w:p>";
 
  docx.file("[Content_Types].xml",
