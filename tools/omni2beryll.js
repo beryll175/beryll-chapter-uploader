@@ -1,7 +1,7 @@
 (async()=>{
 "use strict";
 
-/* OMNI → BERYLL EXPORTER V4.4 */
+/* OMNI → BERYLL EXPORTER V4.5 */
 
 const API="https://api.readomni.com/translation/";
 const DB="omni2beryll-v2";
@@ -48,7 +48,7 @@ box-shadow:0 5px 30px #0009;
 panel.innerHTML=`
 <div style="font-size:21px;font-weight:bold;color:#ff9800">
 Omni → Beryll Exporter
-<span style="font-size:11px;color:#aaa">V4.4</span>
+<span style="font-size:11px;color:#aaa">V4.5</span>
 </div>
 
 <div id="o2b-novel" style="
@@ -1274,6 +1274,96 @@ async function makeEPUB(list,title){
 
 }
 
+/* DOCX GENERATOR
+   Creates one standalone DOCX file per finished chapter.
+*/
+function xmlEsc(s){
+ return String(s).replace(/&/g,"&amp;")
+  .replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+}
+
+async function makeDOCX(record){
+ const docx=new JSZip();
+ const paragraphs=(record.text||"").split(/\n\s*\n/);
+ let body="";
+
+ function runXml(value,bold,italic,strike,code){
+  const props=(bold?"<w:b/>":"")+
+   (italic?"<w:i/>":"")+
+   (strike?"<w:strike/>":"")+
+   (code?'<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>':"");
+  return "<w:r>"+(props?"<w:rPr>"+props+"</w:rPr>":"")+
+   '<w:t xml:space="preserve">'+xmlEsc(value)+"</w:t></w:r>";
+ }
+
+ function paragraphXml(value){
+  const trimmed=value.trim();
+  if(!trimmed)return "";
+  let heading=trimmed.match(/^(#{1,6})\s+(.*)$/);
+  const isHeading=!!heading;
+  const text=isHeading?heading[2]:trimmed;
+  let pPr=isHeading?'<w:pPr><w:pStyle w:val="Heading'+Math.min(heading[1].length,3)+'"/></w:pPr>':"";
+  let content="";
+  const token=/\*\*(.+?)\*\*|(?<!\*)\*([^*\n]+?)\*(?!\*)|~~(.+?)~~|`([^`]+)`/g;
+  let last=0,m;
+  while((m=token.exec(text))){
+   if(m.index>last)content+=runXml(text.slice(last,m.index),false,false,false,false);
+   if(m[1]!==undefined)content+=runXml(m[1],true,false,false,false);
+   else if(m[2]!==undefined)content+=runXml(m[2],false,true,false,false);
+   else if(m[3]!==undefined)content+=runXml(m[3],false,false,true,false);
+   else content+=runXml(m[4],false,false,false,true);
+   last=token.lastIndex;
+  }
+  if(last<text.length)content+=runXml(text.slice(last),false,false,false,false);
+  return "<w:p>"+pPr+content+"</w:p>";
+ }
+
+ body=paragraphs.map(paragraphXml).join("");
+ if(!body)body="<w:p><w:r><w:t></w:t></w:r></w:p>";
+
+ docx.file("[Content_Types].xml",
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+  '<Default Extension="xml" ContentType="application/xml"/>'+
+  '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
+  '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'+
+  '</Types>'
+ );
+ docx.folder("_rels").file(".rels",
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'+
+  '</Relationships>'
+ );
+ docx.folder("word").file("document.xml",
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+  '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
+  '<w:body>'+body+
+  '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'+
+  '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'+
+  '</w:sectPr></w:body></w:document>'
+ );
+ docx.folder("word").file("styles.xml",
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+  '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'+
+  '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:style>'+
+  '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>'+
+  '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>'+
+  '<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>'+
+  '</w:styles>'
+ );
+ docx.folder("word").folder("_rels").file("document.xml.rels",
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+
+  '</Relationships>'
+ );
+ return docx.generateAsync({type:"uint8array",compression:"DEFLATE"});
+}
+
 /* ZIP LIBRARY */
 
 async function loadZip(){
@@ -1337,6 +1427,26 @@ $("o2b-build").onclick=async()=>{
   }
 
   const name=filename(enteredName);
+
+  /* FINISHED-ONLY DOCX EXPORT */
+  if(finished.length){
+   const docxFolder=zip.folder("DOCX");
+   const usedNames=new Set();
+   status("Building finished-chapter DOCX files...\\n0 of "+finished.length);
+   for(let i=0;i<finished.length;i++){
+    const chapter=finished[i];
+    const number=String(chapter.recordNumber).padStart(3,"0");
+    const title=filename(chapter.title||("Chapter "+chapter.recordNumber));
+    let docName=number+" - "+title+".docx";
+    let suffix=2;
+    while(usedNames.has(docName.toLowerCase())){
+     docName=number+" - "+title+" ("+(suffix++)+").docx";
+    }
+    usedNames.add(docName.toLowerCase());
+    docxFolder.file(docName,await makeDOCX(chapter));
+    status("Building finished-chapter DOCX files...\\n"+(i+1)+" of "+finished.length);
+   }
+  }
 
   if(downloadMode==="finished"){
 
