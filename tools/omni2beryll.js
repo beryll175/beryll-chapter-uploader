@@ -1,7 +1,7 @@
 (async()=>{
 "use strict";
 
-/* OMNI → BERYLL EXPORTER V4.5 */
+/* OMNI → BERYLL EXPORTER V4.6 */
 
 const API="https://api.readomni.com/translation/";
 const DB="omni2beryll-v2";
@@ -48,7 +48,7 @@ box-shadow:0 5px 30px #0009;
 panel.innerHTML=`
 <div style="font-size:21px;font-weight:bold;color:#ff9800">
 Omni → Beryll Exporter
-<span style="font-size:11px;color:#aaa">V4.5</span>
+<span style="font-size:11px;color:#aaa">V4.6</span>
 </div>
 
 <div id="o2b-novel" style="
@@ -230,6 +230,19 @@ border-radius:10px;
 font-size:17px;
 font-weight:bold">
 📦 BUILD & DOWNLOAD EPUBS
+</button>
+
+<button id="o2b-docx" style="
+width:100%;
+padding:17px;
+margin-top:9px;
+background:#7b4caf;
+color:white;
+border:0;
+border-radius:10px;
+font-size:17px;
+font-weight:bold">
+📄 BUILD & DOWNLOAD DOCX
 </button>
 
 <button id="o2b-close" style="
@@ -1428,26 +1441,6 @@ $("o2b-build").onclick=async()=>{
 
   const name=filename(enteredName);
 
-  /* FINISHED-ONLY DOCX EXPORT */
-  if(finished.length){
-   const docxFolder=zip.folder("DOCX");
-   const usedNames=new Set();
-   status("Building finished-chapter DOCX files...\\n0 of "+finished.length);
-   for(let i=0;i<finished.length;i++){
-    const chapter=finished[i];
-    const number=String(chapter.recordNumber).padStart(3,"0");
-    const title=filename(chapter.title||("Chapter "+chapter.recordNumber));
-    let docName=number+" - "+title+".docx";
-    let suffix=2;
-    while(usedNames.has(docName.toLowerCase())){
-     docName=number+" - "+title+" ("+(suffix++)+").docx";
-    }
-    usedNames.add(docName.toLowerCase());
-    docxFolder.file(docName,await makeDOCX(chapter));
-    status("Building finished-chapter DOCX files...\\n"+(i+1)+" of "+finished.length);
-   }
-  }
-
   if(downloadMode==="finished"){
 
    if(!finished.length){
@@ -1513,7 +1506,7 @@ $("o2b-build").onclick=async()=>{
   const a=document.createElement("a");
 
   a.href=url;
-  a.download=name+".zip";
+  a.download=name+"-EPUBs.zip";
 
   document.body.appendChild(a);
 
@@ -1539,6 +1532,66 @@ $("o2b-build").onclick=async()=>{
 
  }
 
+};
+
+
+/* BUILD FINISHED-ONLY DOCX ZIP */
+$("o2b-docx").onclick=async()=>{
+ if(running||scanning){
+  alert("Wait until scraping or scanning has stopped.");
+  return;
+ }
+ if(!confirm(
+  "Create DOCX files for finished chapters in "+novelTitle+"?\\n\\n"+
+  "Only finished chapters with saved text will be included.\\n"+
+  "This will download a ZIP containing individual Word documents."
+ ))return;
+ try{
+  await loadZip();
+  let chosen=getSelection().filter(r=>r.text&&r.status==="finished");
+  if(!chosen.length){
+   throw Error("No finished chapters with saved text in the current selection.");
+  }
+  const enteredName=$("o2b-export-name").value.trim();
+  if(!enteredName){
+   throw Error("Enter a filename before building the DOCX files.");
+  }
+  const name=filename(enteredName);
+  const zip=new JSZip();
+  const usedNames=new Set();
+  status("Building finished-chapter DOCX files...\\n0 of "+chosen.length);
+  for(let i=0;i<chosen.length;i++){
+   const chapter=chosen[i];
+   const number=String(chapter.recordNumber).padStart(3,"0");
+   const title=filename(chapter.title||("Chapter "+chapter.recordNumber));
+   let docName=number+" - "+title+".docx";
+   let suffix=2;
+   while(usedNames.has(docName.toLowerCase())){
+    docName=number+" - "+title+" ("+(suffix++)+").docx";
+   }
+   usedNames.add(docName.toLowerCase());
+   zip.file(docName,await makeDOCX(chapter));
+   status("Building finished-chapter DOCX files...\\n"+(i+1)+" of "+chosen.length);
+  }
+  status("Preparing DOCX ZIP download...");
+  const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download=name+"-DOCX.zip";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  status(
+   "DOCX DOWNLOAD READY!\\n"+
+   "Finished chapters exported: "+chosen.length+
+   "\\nEach chapter is a separate Word document.\\n"+
+   "Check Chrome Downloads."
+  );
+ }catch(e){
+  status("DOCX download failed: "+e.message);
+ }
 };
 
 /* CLOSE */
