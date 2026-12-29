@@ -1151,15 +1151,15 @@ function formatBlock(p){
 */
 function cleanChapterTitle(title,recordNumber){
  const raw=String(title||"").trim();
- const withoutRecordNumber=raw.replace(/^\\s*\\d+\\s*[-–—:]\\s*/,"").trim();
- const withoutPart=withoutRecordNumber.replace(/\\s*\\(\\s*\\d+\\s*\\/\\s*\\d+\\s*\\)\\s*$/,"").trim();
+ const withoutRecordNumber=raw.replace(/^\s*\d+\s*[-–—:]\s*/,"").trim();
+ const withoutPart=withoutRecordNumber.replace(/\s*\(\s*\d+\s*\/\s*\d+\s*\)\s*$/,"").trim();
  return withoutPart||"Chapter "+recordNumber;
 }
 
 function splitPartInfo(record){
  const raw=String(record.title||"").trim();
- const cleaned=raw.replace(/^\\s*\\d+\\s*[-–—:]\\s*/,"").trim();
- const match=cleaned.match(/^(.*?)\\s*\\(\\s*(\\d+)\\s*\\/\\s*(\\d+)\\s*\\)\\s*$/);
+ const cleaned=raw.replace(/^\s*\d+\s*[-–—:]\s*/,"").trim();
+ const match=cleaned.match(/^(.*?)\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)\s*$/);
  if(!match)return null;
  const part=Number(match[2]),total=Number(match[3]);
  if(!match[1].trim()||total<2||part<1||part>total)return null;
