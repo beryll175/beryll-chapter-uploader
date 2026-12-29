@@ -245,6 +245,19 @@ font-weight:bold">
 📄 BUILD & DOWNLOAD DOCX
 </button>
 
+<button id="o2b-clear-session" style="
+width:100%;
+padding:14px;
+margin-top:9px;
+background:#a83232;
+color:white;
+border:0;
+border-radius:10px;
+font-size:15px;
+font-weight:bold">
+🗑 CLEAR THIS NOVEL'S SAVED SESSION
+</button>
+
 <button id="o2b-close" style="
 width:100%;
 padding:14px;
@@ -1654,6 +1667,51 @@ $("o2b-docx").onclick=async()=>{
   );
  }catch(e){
   status("DOCX download failed: "+e.message);
+ }
+};
+
+
+/* CLEAR CURRENT NOVEL SESSION */
+$("o2b-clear-session").onclick=async()=>{
+ if(running||scanning){
+  alert("Pause scraping or wait for scanning to finish first.");
+  return;
+ }
+ const savedCount=records.filter(r=>r.text).length;
+ if(!confirm(
+  "Permanently clear the saved scraping session for this novel?\\n\\n"+
+  "This will delete "+records.length+" saved chapter records, including "+
+  savedCount+" chapters with downloaded text.\\n\\n"+
+  "Other novels' sessions and files already downloaded to your device will not be affected."
+ ))return;
+ const button=$("o2b-clear-session");
+ button.disabled=true;
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction("records","readwrite");
+   const store=tx.objectStore("records");
+   const request=store.openCursor();
+   request.onsuccess=()=>{
+    const cursor=request.result;
+    if(!cursor)return;
+    if(cursor.value.threadId===threadId)cursor.delete();
+    cursor.continue();
+   };
+   request.onerror=()=>reject(request.error);
+   tx.oncomplete=resolve;
+   tx.onerror=()=>reject(tx.error);
+   tx.onabort=()=>reject(tx.error||Error("Could not clear saved session."));
+  });
+  records=[];
+  selected.clear();
+  $("o2b-bar").style.width="0%";
+  renderList();
+  await refreshCount();
+  status("This novel's saved session has been cleared.\\nYou can scan the chapter list and start again.");
+ }catch(e){
+  status("Could not clear session: "+e.message);
+ }finally{
+  button.disabled=false;
  }
 };
 
