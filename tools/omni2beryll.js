@@ -1149,57 +1149,98 @@ function formatBlock(p){
    Joins consecutive parts such as (1/2), (2/2) or (1/3), (2/3), (3/3).
    Also removes Omni's record-number prefix from exported chapter titles.
 */
-function cleanChapterTitle(title,recordNumber){
- const raw=String(title||"").trim();
- const withoutRecordNumber=raw.replace(/^\s*\d+\s*[-–—:]\s*/,"").trim();
- const withoutPart=withoutRecordNumber.replace(/\s*\(\s*\d+\s*\/\s*\d+\s*\)\s*$/,"").trim();
- return withoutPart||"Chapter "+recordNumber;
+function stripOmniRecordPrefix(title){
+ let value=String(title||"").trim();
+
+ // Omni may prepend its own record number. Remove repeated prefixes,
+ // but do not remove a bare chapter number such as "1. The Beginning".
+ for(let i=0;i<3;i++){
+  const next=value.replace(/^\s*\d+\s*[.)、\-–—:：]\s*/,"").trim();
+  if(next===value)break;
+  value=next;
+ }
+ return value;
 }
 
-function splitPartInfo(record){
- const raw=String(record.title||"").trim();
- const cleaned=raw.replace(/^\s*\d+\s*[-–—:]\s*/,"").trim();
- const match=cleaned.match(/^(.*?)\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)\s*$/);
- if(!match)return null;
- const part=Number(match[2]),total=Number(match[3]);
- if(!match[1].trim()||total<2||part<1||part>total)return null;
- return {base:match[1].trim(),part,total};
+function getChapterNumber(title){
+ const value=stripOmniRecordPrefix(title);
+
+ // Recognise common English and Chinese chapter prefixes, including
+ // prefixes wrapped in brackets.
+ const patterns=[
+  /^[\s\[【（(「『]*chapter\s*[\[【（(]?\s*(\d+)\s*[\]】）)]?/i,
+  /^[\s\[【（(「『]*ch\.?\s*[\[【（(]?\s*(\d+)\s*[\]】）)]?/i,
+  /^[\s\[【（(「『]*第\s*(\d+)\s*章/
+ ];
+
+ for(const pattern of patterns){
+  const match=value.match(pattern);
+  if(match)return Number(match[1]);
+ }
+ return null;
+}
+
+function cleanChapterTitle(title,recordNumber){
+ let value=stripOmniRecordPrefix(title);
+
+ // Remove common part counters without disturbing meaningful bracketed
+ // text elsewhere in the title.
+ value=value
+  .replace(/\s*[\[(（【]\s*(?:part\s*)?\d+\s*\/\s*\d+\s*[\])）】]\s*$/i,"")
+  .replace(/\s*[\[(（【]\s*part\s*\d+\s*[\])）】]\s*$/i,"")
+  .replace(/\s*(?:[-–—,:：]\s*)?(?:part|pt\.?)\s*\d+\s*$/i,"")
+  .trim();
+
+ // Remove a bracket that wraps only the chapter prefix:
+ // "[Chapter 12] [The Return]" -> "Chapter 12 [The Return]".
+ value=value.replace(/^[\[【（(]\s*(chapter\s*\d+|ch\.?\s*\d+|第\s*\d+\s*章)\s*[\]】）)]/i,"$1").trim();
+
+ // Collapse accidental repeated chapter prefixes while keeping the title.
+ value=value.replace(/^(chapter\s*\d+)\s*[-:：]\s*(?:chapter\s*\d+)\b/i,"$1");
+
+ if(!value)return "Chapter "+(getChapterNumber(title)||recordNumber);
+ return value;
 }
 
 function mergeSplitChapters(list){
- const merged=[];
- for(let i=0;i<list.length;){
-  const first=list[i];
-  const info=splitPartInfo(first);
-  if(info&&info.part===1){
-   const group=[first];
-   let valid=true;
-   for(let part=2;part<=info.total;part++){
-    const next=list[i+part-1];
-    const nextInfo=next&&splitPartInfo(next);
-    if(!nextInfo||nextInfo.part!==part||nextInfo.total!==info.total||
-       nextInfo.base.toLocaleLowerCase()!==info.base.toLocaleLowerCase()){
-     valid=false;
-     break;
-    }
-    group.push(next);
-   }
-   if(valid){
-    merged.push({
-     ...first,
-     title:cleanChapterTitle(first.title,first.recordNumber),
-     text:group.map(r=>r.text||"").filter(Boolean).join("\\n\\n"),
-     status:group.every(r=>r.status==="finished")?"finished":first.status,
-     recordNumber:first.recordNumber
-    });
-    i+=info.total;
-    continue;
-   }
+ const groups=new Map();
+ const order=[];
+
+ for(const record of list){
+  const chapterNumber=getChapterNumber(record.title);
+
+  // Records without a recognised chapter prefix remain separate.
+  const key=chapterNumber===null
+   ? "record:"+record.id
+   : "chapter:"+chapterNumber;
+
+  if(!groups.has(key)){
+   groups.set(key,[]);
+   order.push(key);
   }
-  merged.push({...first,title:cleanChapterTitle(first.title,first.recordNumber)});
-  i++;
+  groups.get(key).push(record);
  }
- return merged;
+
+ return order.map(key=>{
+  const group=groups.get(key);
+  const first=group[0];
+  const chapterNumber=getChapterNumber(first.title);
+
+  if(group.length===1){
+   return {
+    ...first,
+    title:cleanChapterTitle(first.title,first.recordNumber)
+   };
+  }
+
+  return {
+   ...first,
+   title:cleanChapterTitle(first.title,chapterNumber||first.recordNumber),
+   text:group.map(record=>record.text||"").filter(Boolean).join("\n\n"),
+   status:group.every(record=>record.status==="finished")?"finished":first.status,
+   recordNumber:first.recordNumber
+  };
+ });
 }
 
 /* EPUB GENERATOR */
