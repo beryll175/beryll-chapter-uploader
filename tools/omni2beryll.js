@@ -1643,7 +1643,7 @@ $("o2b-docx").onclick=async()=>{
    let docName=title+".docx";
    let suffix=2;
    while(usedNames.has(docName.toLowerCase())){
-    docName=number+" - "+title+" ("+(suffix++)+").docx";
+    docName=chapter.recordNumber+" - "+title+" ("+(suffix++)+").docx";
    }
    usedNames.add(docName.toLowerCase());
    zip.file(docName,await makeDOCX(chapter));
