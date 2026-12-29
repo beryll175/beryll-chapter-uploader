@@ -1132,9 +1132,67 @@ function formatBlock(p){
  return "<p>"+formatMarkdown(trimmed)+"</p>";
 }
 
+/* SPLIT CHAPTER MERGING
+   Joins consecutive parts such as (1/2), (2/2) or (1/3), (2/3), (3/3).
+   Also removes Omni's record-number prefix from exported chapter titles.
+*/
+function cleanChapterTitle(title,recordNumber){
+ const raw=String(title||"").trim();
+ const withoutRecordNumber=raw.replace(/^\\s*\\d+\\s*[-–—:]\\s*/,"").trim();
+ const withoutPart=withoutRecordNumber.replace(/\\s*\\(\\s*\\d+\\s*\\/\\s*\\d+\\s*\\)\\s*$/,"").trim();
+ return withoutPart||"Chapter "+recordNumber;
+}
+
+function splitPartInfo(record){
+ const raw=String(record.title||"").trim();
+ const cleaned=raw.replace(/^\\s*\\d+\\s*[-–—:]\\s*/,"").trim();
+ const match=cleaned.match(/^(.*?)\\s*\\(\\s*(\\d+)\\s*\\/\\s*(\\d+)\\s*\\)\\s*$/);
+ if(!match)return null;
+ const part=Number(match[2]),total=Number(match[3]);
+ if(!match[1].trim()||total<2||part<1||part>total)return null;
+ return {base:match[1].trim(),part,total};
+}
+
+function mergeSplitChapters(list){
+ const merged=[];
+ for(let i=0;i<list.length;){
+  const first=list[i];
+  const info=splitPartInfo(first);
+  if(info&&info.part===1){
+   const group=[first];
+   let valid=true;
+   for(let part=2;part<=info.total;part++){
+    const next=list[i+part-1];
+    const nextInfo=next&&splitPartInfo(next);
+    if(!nextInfo||nextInfo.part!==part||nextInfo.total!==info.total||
+       nextInfo.base.toLocaleLowerCase()!==info.base.toLocaleLowerCase()){
+     valid=false;
+     break;
+    }
+    group.push(next);
+   }
+   if(valid){
+    merged.push({
+     ...first,
+     title:cleanChapterTitle(first.title,first.recordNumber),
+     text:group.map(r=>r.text||"").filter(Boolean).join("\\n\\n"),
+     status:group.every(r=>r.status==="finished")?"finished":first.status,
+     recordNumber:first.recordNumber
+    });
+    i+=info.total;
+    continue;
+   }
+  }
+  merged.push({...first,title:cleanChapterTitle(first.title,first.recordNumber)});
+  i++;
+ }
+ return merged;
+}
+
 /* EPUB GENERATOR */
 
 async function makeEPUB(list,title){
+ list=mergeSplitChapters(list);
 
  const zip=new JSZip();
 
@@ -1554,6 +1612,7 @@ $("o2b-docx").onclick=async()=>{
  try{
   await loadZip();
   let chosen=getSelection().filter(r=>r.text&&r.status==="finished");
+  chosen=mergeSplitChapters(chosen);
   if(!chosen.length){
    throw Error("No finished chapters with saved text in the current selection.");
   }
@@ -1567,9 +1626,8 @@ $("o2b-docx").onclick=async()=>{
   status("Building finished-chapter DOCX files...\\n0 of "+chosen.length);
   for(let i=0;i<chosen.length;i++){
    const chapter=chosen[i];
-   const number=String(chapter.recordNumber).padStart(3,"0");
-   const title=filename(chapter.title||("Chapter "+chapter.recordNumber));
-   let docName=number+" - "+title+".docx";
+   const title=filename(cleanChapterTitle(chapter.title,chapter.recordNumber));
+   let docName=title+".docx";
    let suffix=2;
    while(usedNames.has(docName.toLowerCase())){
     docName=number+" - "+title+" ("+(suffix++)+").docx";
